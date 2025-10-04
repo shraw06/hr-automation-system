@@ -1,4 +1,4 @@
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, UploadFile, Form
 from fastapi.responses import HTMLResponse
 import uvicorn
 import os
@@ -7,6 +7,9 @@ import json
 import pdfplumber
 import pytesseract
 from PIL import Image
+import re
+import google.generativeai as genai
+import ast
 
 app = FastAPI()
 
@@ -22,7 +25,20 @@ HTML_FORM = """
 </html>
 """
 
-GEMINI_API_KEY = "AIzaSyD84QybSUrnH__LVVIUUJosdT0DzMnaXb4"
+JOB_ROLE_FORM = """
+<html>
+    <body>
+        <h2>Enter Desired Job Role</h2>
+        <form action="/analyze_resume/" method="post">
+            <input name="job_role" type="text" placeholder="Job Role"/>
+            <input type="submit"/>
+        </form>
+    </body>
+</html>
+"""
+
+GEMINI_API_KEY = "AIzaSyBXEKdMQYm5lxrDE1STBzPXJHBIOvIa4fY"
+READ_PDFS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../read_pdfs"))
 
 @app.get("/", response_class=HTMLResponse)
 async def main():
@@ -32,87 +48,101 @@ def extract_text_from_pdf(pdf_path):
     text = ""
     with pdfplumber.open(pdf_path) as pdf:
         for page in pdf.pages:
-            # Try text extraction
             page_text = page.extract_text() or ""
-            # OCR fallback
-            img = page.to_image(resolution=200).original.convert("L")  # grayscale
-            # Increase contrast
+            img = page.to_image(resolution=200).original.convert("L")
             img = img.point(lambda x: 0 if x < 180 else 255, '1')
             ocr_text = pytesseract.image_to_string(img)
-            # Combine both
             combined = page_text + "\n" + ocr_text
             text += combined
     return text
 
-def call_gemini_api(api_key, resume_text):
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-    headers = {"Content-Type": "application/json"}
-    prompt = (
-        "Extract the following fields from this resume text: "
-        "Name, College, Tech Skills, Soft Skills, CGPA. "
-        "Return the result as a JSON object with these keys."
-    )
-    data = {
-        "contents": [
-            {"parts": [{"text": f"{prompt}\n\nResume:\n{resume_text}"}]}
-        ]
-    }
-    response = requests.post(f"{url}?key={api_key}", headers=headers, json=data)
-    if response.status_code == 200:
-        try:
-            text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
-        except Exception as e:
-            print("Error parsing Gemini response:", e)
-            print("Raw response:", response.text)
-            return None
-    else:
-        print("Gemini API error:", response.text)
-        return None
-
 @app.post("/upload_resume/", response_class=HTMLResponse)
 async def upload_resume(pdf_file: UploadFile = File(...)):
+    # Save PDF and extract text
     pdf_path = f"temp_{pdf_file.filename}"
     with open(pdf_path, "wb") as f:
         f.write(await pdf_file.read())
     resume_text = extract_text_from_pdf(pdf_path)
     os.remove(pdf_path)
-    result = call_gemini_api(GEMINI_API_KEY, resume_text)
-    # Prepare HTML output
-    raw_text_html = f"<pre style='background:#eee;padding:1em;'>{resume_text}</pre>"
-    if result:
-        name = result.get("Name", "N/A")
-        college = result.get("College", "N/A")
-        tech_skills = result.get("Tech Skills", "N/A")
-        soft_skills = result.get("Soft Skills", "N/A")
-        html = f"""
-        <html>
-            <body>
-                <h2>Extracted Resume Data</h2>
-                <ul>
-                    <li><strong>Name:</strong> {name}</li>
-                    <li><strong>College:</strong> {college}</li>
-                    <li><strong>Tech Skills:</strong> {tech_skills}</li>
-                    <li><strong>Soft Skills:</strong> {soft_skills}</li>
-                </ul>
-                <h3>Raw Extracted Text (for debugging)</h3>
-                {raw_text_html}
-                <a href="/">Upload another resume</a>
-            </body>
-        </html>
-        """
-    else:
-        html = f"""
-        <html>
-            <body>
-                <h2>Error extracting data from resume.</h2>
-                <h3>Raw Extracted Text (for debugging)</h3>
-                {raw_text_html}
-                <a href="/">Try again</a>
-            </body>
-        </html>
-        """
+
+    # Store extracted text in numbered .txt file
+    os.makedirs(READ_PDFS_PATH, exist_ok=True)
+    existing_files = [f for f in os.listdir(READ_PDFS_PATH) if f.startswith("resume_text_") and f.endswith(".txt")]
+    next_num = len(existing_files) + 1
+    output_path = os.path.join(READ_PDFS_PATH, f"resume_text_{next_num}.txt")
+    with open(output_path, "w", encoding="utf-8") as f2:
+        f2.write(resume_text)
+
+    # After upload, ask for job role
+    html = JOB_ROLE_FORM
+    return HTMLResponse(content=html)
+
+def call_gemini_extract_fields(resume_text):
+    genai.configure(api_key=GEMINI_API_KEY)
+    model = genai.GenerativeModel('gemini-2.5-flash')
+    prompt = (
+        "Extract the following fields from the resume text. "
+        "Return a JSON object with keys: Name, College, CGPA, Tech Skills, Soft Skills. "
+        "Resume text: " + resume_text
+    )
+    response = model.generate_content(prompt)
+    cleaned = re.sub(r"^```json\s*|^```\s*|```$", "", response.text.strip(), flags=re.MULTILINE).strip()
+    try:
+        fields = json.loads(cleaned)
+    except Exception:
+        try:
+            fields = ast.literal_eval(cleaned)
+        except Exception:
+            print("Failed to parse fields from Gemini response.")
+            fields = {}
+    return fields
+
+def call_gemini_score(fields, job_role):
+    genai.configure(api_key=GEMINI_API_KEY)
+    model = genai.GenerativeModel('gemini-2.5-flash')
+    prompt = (
+        f"Score the following candidate out of 100 for the job role '{job_role}'.\n"
+        f"Details: {fields}\n"
+        "Give only the score as a number."
+    )
+    response = model.generate_content(prompt)
+    score_text = response.text.strip()
+    score_match = re.search(r"\d+", score_text)
+    return int(score_match.group()) if score_match else 0
+
+@app.post("/analyze_resume/", response_class=HTMLResponse)
+async def analyze_resume(job_role: str = Form(...)):
+    # Find the latest resume_text_N.txt file
+    resume_files = [f for f in os.listdir(READ_PDFS_PATH) if f.startswith("resume_text_") and f.endswith(".txt")]
+    if not resume_files:
+        return HTMLResponse(content="<h2>No resume found. Please upload first.</h2>")
+    latest_file = sorted(resume_files)[-1]
+    resume_path = os.path.join(READ_PDFS_PATH, latest_file)
+    with open(resume_path, "r", encoding="utf-8") as f:
+        resume_text = f.read()
+
+    # Extract fields using Gemini
+    fields = call_gemini_extract_fields(resume_text)
+    score = call_gemini_score(fields, job_role)
+
+    # Display results on UI
+    html = f"""
+    <html>
+        <body>
+            <h2>Resume Analysis for Job Role: {job_role}</h2>
+            <ul>
+                <li><strong>Name:</strong> {fields.get('Name', 'N/A')}</li>
+                <li><strong>College:</strong> {fields.get('College', 'N/A')}</li>
+                <li><strong>CGPA:</strong> {fields.get('CGPA', 'N/A')}</li>
+                <li><strong>Tech Skills:</strong> {fields.get('Tech Skills', 'N/A')}</li>
+                <li><strong>Soft Skills:</strong> {fields.get('Soft Skills', 'N/A')}</li>
+                <li><strong>Score (out of 100):</strong> {score}</li>
+            </ul>
+            <a href="/">Upload another resume</a>
+        </body>
+    </html>
+    """
     return HTMLResponse(content=html)
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8080)
