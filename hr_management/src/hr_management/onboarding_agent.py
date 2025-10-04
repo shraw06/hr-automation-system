@@ -135,6 +135,7 @@ if __name__ == "__main__":
     DB_NAME = "resume_screening"
     COLLECTION_NAME = "candidates"
 
+
     process_database_candidates(MONGO_URI, DB_NAME, COLLECTION_NAME)
 
     print("\n" + "="*60)
