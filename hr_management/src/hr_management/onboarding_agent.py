@@ -96,7 +96,7 @@ def process_database_candidates(mongo_uri: str, db_name: str, collection_name: s
         collection = db[collection_name]
         print("\n✅ Successfully connected to MongoDB.")
         
-        query = {"Hired": True, "onboarding_plan": {"$exists": False}}
+        query = {"Hired": "Yes", "onboarding_plan": {"$exists": False}}
         candidates_to_process = list(collection.find(query))
         
         if not candidates_to_process:
