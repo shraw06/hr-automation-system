@@ -1,11 +1,13 @@
-from crewai import Crew, Process
-from .resume_agent import talent_scout, resume_task
-from .onboarding_agent import onboarding_planner, onboarding_task
+from crewai import Crew, Task
+from policy_agent import policy_agent
 
-# Crew integrates resume screening + onboarding
-resume_onboarding_crew = Crew(
-    agents=[talent_scout, onboarding_planner],
-    tasks=[resume_task, onboarding_task],
-    process=Process.sequential,   # resume feeds into onboarding
-    memory=True                   # shared memory across both agents
+policy_qa_task = Task(
+    description="Answer employee questions about HR policies using company documentation.",
+    expected_output="A clear, accurate answer to each policy question.",
+    agent=policy_agent
+)
+
+policy_qa_crew = Crew(
+    name="Policy QA Crew",
+    tasks=[policy_qa_task]
 )
