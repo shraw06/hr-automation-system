@@ -4,9 +4,11 @@ from pydantic import BaseModel
 from typing import List, Dict
 import json
 import requests
+import os
+from dotenv import load_dotenv
 
 # Load policy documents (list of paragraphs/sections)
-with open("../../policy_service/policy_documents.json") as f:
+with open("policy_documents.json") as f:
     POLICY_DOCS = json.load(f)
 
 app = FastAPI()
@@ -44,9 +46,11 @@ def build_prompt(question: str, context: List[str], memory: List[Dict], role: st
     )
     return prompt
 
+
 # Gemini 2.5 Flash API integration
-GEMINI_API_KEY = "AIzaSyD84QybSUrnH__LVVIUUJosdT0DzMnaXb4"
-GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + GEMINI_API_KEY
+load_dotenv(dotenv_path="../../.env")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_API_URL = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
 
 def gemini_chat(prompt: str) -> str:
     headers = {"Content-Type": "application/json"}

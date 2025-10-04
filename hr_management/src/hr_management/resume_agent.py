@@ -12,6 +12,7 @@ import google.generativeai as genai
 import ast
 from pymongo import MongoClient
 import urllib.parse
+from dotenv import load_dotenv
 
 app = FastAPI()
 
@@ -51,7 +52,14 @@ SELECT_N_FORM = """
 </html>
 """
 
-GEMINI_API_KEY = "AIzaSyBXEKdMQYm5lxrDE1STBzPXJHBIOvIa4fY"
+load_dotenv(dotenv_path="../../.env")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+# os.environ["GOOGLE_API_KEY"] = GEMINI_API_KEY
+if GEMINI_API_KEY:
+    os.environ["GOOGLE_API_KEY"] = GEMINI_API_KEY
+    genai.configure(api_key=GEMINI_API_KEY)
+else:
+    raise RuntimeError("GEMINI_API_KEY not found in environment. Please check your .env file.")
 READ_PDFS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../read_pdfs"))
 
 class ResumeConfig:

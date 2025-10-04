@@ -5,11 +5,14 @@ from typing import Dict
 from pymongo import MongoClient
 
 # Unset conflicting environment variables
-os.environ.pop("GCLOUD_PROJECT", None)
-os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+# os.environ.pop("GCLOUD_PROJECT", None)
+# os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
 
-# --- 1. Hardcode Your API Key Here ---
-GEMINI_API_KEY = "AIzaSyD84QybSUrnH__LVVIUUJosdT0DzMnaXb4"
+
+# --- 1. Load API Key from .env ---
+from dotenv import load_dotenv
+load_dotenv(dotenv_path="../../.env")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 # --- 2. LLM Configuration ---
 # MODIFIED: Corrected to a valid and existing model name
