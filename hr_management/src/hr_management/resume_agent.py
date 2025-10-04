@@ -144,5 +144,8 @@ async def analyze_resume(job_role: str = Form(...)):
     """
     return HTMLResponse(content=html)
 
+# Ensure read_pdfs folder exists at startup
+os.makedirs(READ_PDFS_PATH, exist_ok=True)
+
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8080)
