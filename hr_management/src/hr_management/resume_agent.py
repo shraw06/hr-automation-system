@@ -10,6 +10,8 @@ from PIL import Image
 import re
 import google.generativeai as genai
 import ast
+from pymongo import MongoClient
+import urllib.parse
 
 app = FastAPI()
 
@@ -39,6 +41,19 @@ JOB_ROLE_FORM = """
 
 GEMINI_API_KEY = "AIzaSyBXEKdMQYm5lxrDE1STBzPXJHBIOvIa4fY"
 READ_PDFS_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../read_pdfs"))
+
+class ResumeConfig:
+    MONGODB_USERNAME = "publicUser"
+    MONGODB_PASSWORD = "publicPass123"
+    MONGODB_CLUSTER = "cluster0.qx07p39.mongodb.net"
+    DATABASE_NAME = "resume_screening"
+    ENCODED_PASSWORD = urllib.parse.quote_plus(MONGODB_PASSWORD)
+    MONGODB_URL = (
+        f"mongodb+srv://{MONGODB_USERNAME}:{ENCODED_PASSWORD}"
+        f"@{MONGODB_CLUSTER}/"
+        f"?retryWrites=true&w=majority&appName=Cluster0"
+    )
+    CANDIDATES_COLLECTION = "candidates"
 
 @app.get("/", response_class=HTMLResponse)
 async def main():
@@ -110,6 +125,14 @@ def call_gemini_score(fields, job_role):
     score_match = re.search(r"\d+", score_text)
     return int(score_match.group()) if score_match else 0
 
+def store_candidate_in_mongo(candidate_data):
+    try:
+        client = MongoClient(ResumeConfig.MONGODB_URL)
+        db = client[ResumeConfig.DATABASE_NAME]
+        db[ResumeConfig.CANDIDATES_COLLECTION].insert_one(candidate_data)
+    except Exception as e:
+        print(f"MongoDB insert error: {e}")
+
 @app.post("/analyze_resume/", response_class=HTMLResponse)
 async def analyze_resume(job_role: str = Form(...)):
     # Find the latest resume_text_N.txt file
@@ -124,6 +147,19 @@ async def analyze_resume(job_role: str = Form(...)):
     # Extract fields using Gemini
     fields = call_gemini_extract_fields(resume_text)
     score = call_gemini_score(fields, job_role)
+
+    # Store in MongoDB Atlas using ResumeConfig
+    candidate_data = {
+        "Name": fields.get('Name', 'N/A'),
+        "College": fields.get('College', 'N/A'),
+        "CGPA": fields.get('CGPA', 'N/A'),
+        "Tech Skills": fields.get('Tech Skills', 'N/A'),
+        "Soft Skills": fields.get('Soft Skills', 'N/A'),
+        "Score": score,
+        "Job Role": job_role,
+        "Source File": latest_file
+    }
+    store_candidate_in_mongo(candidate_data)
 
     # Display results on UI
     html = f"""
