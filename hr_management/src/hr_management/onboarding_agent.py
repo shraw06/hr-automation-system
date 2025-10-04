@@ -1,7 +1,18 @@
 from crewai import Agent, Task
-from langchain_openai import ChatOpenAI
 
-onboarding_llm = ChatOpenAI(model="gpt-4o", temperature=0.6)
+# Use Gemini LLM instead of OpenAI, loading API key from .env
+import os
+from dotenv import load_dotenv
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+load_dotenv()
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
+onboarding_llm = ChatGoogleGenerativeAI(
+    model="gemini-pro",
+    google_api_key=GEMINI_API_KEY,
+    temperature=0.6
+)
 
 onboarding_planner = Agent(
     role="Onboarding Planner",

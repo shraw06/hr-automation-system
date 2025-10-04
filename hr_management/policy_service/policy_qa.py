@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 from typing import List, Dict
 import json
+import requests
 
 # Load policy documents (list of paragraphs/sections)
 with open("policy_documents.json") as f:
@@ -43,9 +44,23 @@ def build_prompt(question: str, context: List[str], memory: List[Dict], role: st
     )
     return prompt
 
-# Mock LLM response for development
-def ollama_chat(prompt: str, model: str = "gemma:2b") -> str:
-    return "[MOCK] This is a simulated answer. (LLM not available due to memory limits.)"
+# Gemini 2.5 Flash API integration
+GEMINI_API_KEY = "AIzaSyD84QybSUrnH__LVVIUUJosdT0DzMnaXb4"
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + GEMINI_API_KEY
+
+def gemini_chat(prompt: str) -> str:
+    headers = {"Content-Type": "application/json"}
+    data = {
+        "contents": [{"parts": [{"text": prompt}]}]
+    }
+    response = requests.post(GEMINI_API_URL, headers=headers, json=data)
+    response.raise_for_status()
+    result = response.json()
+    # Extract the answer from Gemini response
+    try:
+        return result["candidates"][0]["content"]["parts"][0]["text"].strip()
+    except Exception:
+        return "[ERROR] Could not parse Gemini response."
 
 @app.post("/policy_qa", response_model=QAResponse)
 async def policy_qa(req: QARequest):
@@ -53,7 +68,7 @@ async def policy_qa(req: QARequest):
     memory = SESSIONS.get(session_id, [])
     context = retrieve_context(req.question)
     prompt = build_prompt(req.question, context, memory)
-    answer = ollama_chat(prompt)
+    answer = gemini_chat(prompt)
     memory.append({"question": req.question, "answer": answer})
     SESSIONS[session_id] = memory
     return QAResponse(session_id=session_id, answer=answer, memory=memory, retrieved_context=context)
