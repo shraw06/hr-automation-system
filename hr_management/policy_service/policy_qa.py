@@ -14,13 +14,13 @@ SESSIONS: Dict[str, List[Dict]] = {}
 
 class QARequest(BaseModel):
     session_id: str = None
-    question: str
+    questions: List[str]  # Changed from 'question' to 'questions'
 
 class QAResponse(BaseModel):
     session_id: str
-    answer: str
+    answers: List[str]  # Changed from 'answer' to 'answers'
     memory: List[Dict]
-    retrieved_context: List[str]
+    retrieved_contexts: List[List[str]]  # Contexts for each question
 
 def retrieve_context(question: str, top_k: int = 3) -> List[str]:
     scores = []
@@ -46,7 +46,7 @@ def build_prompt(question: str, context: List[str], memory: List[Dict], role: st
 
 # Gemini 2.5 Flash API integration
 GEMINI_API_KEY = "AIzaSyD84QybSUrnH__LVVIUUJosdT0DzMnaXb4"
-GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=" + GEMINI_API_KEY
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + GEMINI_API_KEY
 
 def gemini_chat(prompt: str) -> str:
     headers = {"Content-Type": "application/json"}
@@ -66,9 +66,19 @@ def gemini_chat(prompt: str) -> str:
 async def policy_qa(req: QARequest):
     session_id = req.session_id or str(uuid.uuid4())
     memory = SESSIONS.get(session_id, [])
-    context = retrieve_context(req.question)
-    prompt = build_prompt(req.question, context, memory)
-    answer = gemini_chat(prompt)
-    memory.append({"question": req.question, "answer": answer})
+    answers = []
+    retrieved_contexts = []
+    for question in req.questions:
+        context = retrieve_context(question)
+        prompt = build_prompt(question, context, memory)
+        answer = gemini_chat(prompt)
+        answers.append(answer)
+        retrieved_contexts.append(context)
+        memory.append({"question": question, "answer": answer})
     SESSIONS[session_id] = memory
-    return QAResponse(session_id=session_id, answer=answer, memory=memory, retrieved_context=context)
+    return QAResponse(
+        session_id=session_id,
+        answers=answers,
+        memory=memory,
+        retrieved_contexts=retrieved_contexts
+    )
